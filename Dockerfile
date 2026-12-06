@@ -12,4 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Nicht als root laufen (docker-compose setzt denselben Benutzer)
+USER 1001:1001
+
 CMD ["python", "-u", "bot.py"]

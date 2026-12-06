@@ -614,7 +614,8 @@ def _update_key(guild_id: int, key_id: int, column: str, value) -> Optional[ApiK
 
 
 def _update_key_settings(guild_id: int, key_id: int, values: Dict[str, object]) -> Optional[ApiKeyInfo]:
-    assert values and set(values) <= _KEY_SETTINGS  # nur feste Spaltennamen -> keine SQL-Injection
+    if not values or not set(values) <= _KEY_SETTINGS:  # nur feste Spaltennamen -> keine SQL-Injection
+        raise ValueError(f"invalid key settings: {sorted(values)}")
     sets = ", ".join(f"{col} = ?" for col in values)
     with _conn() as conn:
         cur = conn.execute(

@@ -14,6 +14,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         # ---- allgemein
         "btn_confirm": "Confirm", "btn_cancel": "Cancel", "cancelled": "Cancelled.",
         "not_yours": "Only the person who ran the command can use these buttons.",
+        "admin_only": "Only server administrators can do this.",
         "none": "None", "none_set": "not set", "default": "default",
         "online": "🟢 Online ({ms} ms)", "offline": "🔴 Offline", "error": "🔴 Error",
         "welcome": "Hello {name}! Thanks for adding **YATB** to **{guild}**.\n• Start with `/yatb info`.\n"
@@ -206,6 +207,7 @@ MESSAGES: Dict[str, Dict[str, str]] = {
     "de": {
         "btn_confirm": "Bestätigen", "btn_cancel": "Abbrechen", "cancelled": "Abgebrochen.",
         "not_yours": "Nur die Person, die den Befehl ausgeführt hat, kann diese Buttons benutzen.",
+        "admin_only": "Das dürfen nur Administratoren des Servers.",
         "none": "Keiner", "none_set": "nicht gesetzt", "default": "Standard",
         "online": "🟢 Online ({ms} ms)", "offline": "🔴 Offline", "error": "🔴 Fehler",
         "welcome": "Hallo {name}! Danke, dass du **YATB** zu **{guild}** hinzugefügt hast.\n• Starte mit `/yatb info`.\n"

@@ -28,9 +28,9 @@ INLINE_CODE_RE = re.compile(r"(?<![`\\])`([^`\n]+?)(?<!\\)`(?!`)")  # \` (Escape
 
 # Alles, was nie übersetzt wird (Code wird vorher gesondert behandelt)
 PROTECT_RE = re.compile(
-    r"(?P<link>\]\(<?https?://[^\s)>]*>?\))"   # Ziel eines Markdown-Links: ](https://...) oder ](<https://...>)
-    r"|<https?://[^\s>]+>"                      # <https://...> (ohne Vorschau)
-    r"|https?://[^\s<>]*[^\s<>.,;:!?)\]]"       # URLs (ohne abschließende Satzzeichen)
+    r"(?P<link>\]\(<?(?i:https?)://[^\s)>]*>?\))"   # Ziel eines Markdown-Links: ](https://...) oder ](<https://...>)
+    r"|<(?i:https?)://[^\s>]+>"                      # <https://...> (ohne Vorschau)
+    r"|(?i:https?)://[^\s<>]*[^\s<>.,;:!?)\]]"       # URLs (ohne abschließende Satzzeichen)
     r"|<@[!&]?\d+>|<#\d+>"                      # User-/Rollen-/Kanal-Mentions
     r"|<a?:[a-zA-Z0-9_~]+:\d+>"                 # Custom Emojis
     r"|</[a-zA-Z0-9_ -]+:\d+>"                  # Slash-Command-Mentions

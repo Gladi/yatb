@@ -93,6 +93,20 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(buf.recent(key, 99, 111), ["Alice: hello", "Alice: again"])   # nur eigene Nachrichten
         self.assertEqual(buf.recent(key, 12, 111), ["Alice: hello"])                   # nur frühere
 
+    def test_context_keeps_opt_out_and_forgets(self):
+        run(db.set_local_only(333, True))
+        buf = bot.ContextBuffer()
+        key, other = (5, "chat", 0), (6, "chat", 0)
+        buf.add(key, 20, "Cleo: secret", 333, local=True)              # beim Schreiben "nur lokal"
+        run(db.set_local_only(333, False))
+        buf.add(key, 21, "Cleo: public", 333, local=False)
+        self.assertEqual(buf.recent(key, 99, 333), ["Cleo: public"])   # später ausgeschaltet -> alte bleibt gesperrt
+        buf.forget([21])                                               # bearbeitet/gelöscht
+        self.assertEqual(buf.recent(key, 99, 333), [])
+        buf.add(other, 30, "Cleo: elsewhere", 333)
+        buf.forget_guild(6)                                            # Reset/Deinstallation
+        self.assertEqual(buf.recent(other, 99, 333), [])
+
 
 class CurrencyTests(unittest.TestCase):
     def test_migration_sets_eur_for_operator_keys_once(self):

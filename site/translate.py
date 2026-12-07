@@ -71,8 +71,8 @@ SYSTEM = (
     "of the language (e.g. GDPR article citations in local style). Natural, concise wording. "
     "Return ONLY one JSON object with the same keys."
 )
-TAG_RE = re.compile(r"</?([a-z0-9]+)")
-HREF_RE = re.compile(r'href="([^"]*)"')
+TAG_RE = re.compile(r"</?([a-z0-9]+)", re.I)   # auch <A>, <SCRIPT> erkennen
+HREF_RE = re.compile(r"""href\s*=\s*["']?([^"'\s>]*)""", re.I)
 FIELD_RE = re.compile(r"\{(\w+)\}")
 CODE_RE = re.compile(r"<code>(.*?)</code>")
 # Anrede wie im Bot: informell. Förmliche Formen führen zur Neuanfrage (Beispielnachricht ausgenommen).
@@ -96,7 +96,8 @@ def valid(src: str, out, code: str = "", key: str = "") -> bool:
             and TAG_RE.findall(out) == TAG_RE.findall(src) and HREF_RE.findall(out) == HREF_RE.findall(src)
             and sorted(FIELD_RE.findall(out)) == sorted(FIELD_RE.findall(src))
             and CODE_RE.findall(out) == CODE_RE.findall(src)
-            and out.count("[") == src.count("[") and out.count("]") == src.count("]"))
+            and out.count("[") == src.count("[") and out.count("]") == src.count("]")
+            and out.count("<") == src.count("<") and out.count("=") == src.count("="))   # keine zusätzlichen Attribute
 
 
 def load_existing():

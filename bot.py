@@ -27,7 +27,7 @@ import time
 import weakref
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Deque, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import aiohttp
 import discord
@@ -184,23 +184,35 @@ class ContextBuffer:
 
     def __init__(self, per_key: int = 8, max_keys: int = 500):
         self.per_key, self.max_keys = per_key, max_keys
-        self._data: "OrderedDict[Tuple[int, str, int], Deque[Tuple[int, int, str]]]" = OrderedDict()
+        self._data: "OrderedDict[Tuple[int, str, int], Deque[Tuple[int, int, str, bool]]]" = OrderedDict()
 
-    def add(self, key: Tuple[int, str, int], message_id: int, line: str, author_id: int = 0):
+    def add(self, key: Tuple[int, str, int], message_id: int, line: str, author_id: int = 0, local: bool = False):
+        """local: Opt-out zum Zeitpunkt der Nachricht - bleibt gesperrt, auch wenn er später ausgeschaltet wird."""
         queue = self._data.get(key)
         if queue is None:
             queue = deque(maxlen=self.per_key)
             self._data[key] = queue
         else:
             self._data.move_to_end(key)
-        queue.append((message_id, author_id, line))
+        queue.append((message_id, author_id, line, local))
         while len(self._data) > self.max_keys:
             self._data.popitem(last=False)
 
     def recent(self, key: Tuple[int, str, int], before_id: int, author_id: int,
                limit: int = tr.AI_CONTEXT_LINES) -> List[str]:
-        return [line for mid, author, line in self._data.get(key, ())
-                if mid < before_id and author == author_id and not db.is_local_only(author)][-limit:]
+        return [line for mid, author, line, local in self._data.get(key, ())
+                if mid < before_id and author == author_id and not local and not db.is_local_only(author)][-limit:]
+
+    def forget(self, message_ids: Iterable[int]):
+        """Bearbeitete oder gelöschte Nachrichten: alter Text darf nicht mehr als Kontext dienen."""
+        ids = set(message_ids)
+        for key, queue in self._data.items():
+            if any(entry[0] in ids for entry in queue):
+                self._data[key] = deque((e for e in queue if e[0] not in ids), maxlen=self.per_key)
+
+    def forget_guild(self, guild_id: int):
+        for key in [k for k in self._data if k[0] == guild_id]:
+            del self._data[key]
 
 
 context_buffer = ContextBuffer()
@@ -391,7 +403,7 @@ async def _edit_webhook_message(
     webhook = await get_webhook(channel, create=False)
     if webhook is None:
         return
-    kwargs: Dict[str, Any] = {"content": content}
+    kwargs: Dict[str, Any] = {"content": content, "allowed_mentions": discord.AllowedMentions.none()}
     if embeds is not None:
         kwargs["embeds"] = embeds
     if thread_id:
@@ -581,6 +593,20 @@ def _add_segment(segments: List[str], text: Optional[str]) -> Optional[int]:
         segments.append(text)
         return len(segments) - 1
     return None
+
+
+async def forwarded_local_only(message: discord.Message) -> bool:
+    """Weiterleitung: gilt "nur lokal", wenn der ursprüngliche Verfasser es eingeschaltet hat - oder wenn er sich nicht
+    feststellen lässt (Original nicht lesbar). Im Zweifel also lokal."""
+    ref = message.reference
+    if ref is None or not ref.message_id or not ref.channel_id:
+        return True
+    try:
+        channel = bot.get_channel(ref.channel_id) or await bot.fetch_channel(ref.channel_id)
+        original = await channel.fetch_message(ref.message_id)
+    except (discord.HTTPException, AttributeError):
+        return True
+    return db.is_local_only(original.author.id)
 
 
 def build_payload(message: discord.Message) -> Payload:
@@ -856,10 +882,11 @@ MAX_POST_TAGS = 5         # Discord: höchstens 5 Tags pro Beitrag
 _tag_locks: "weakref.WeakValueDictionary[int, asyncio.Lock]" = weakref.WeakValueDictionary()
 
 
-async def _translate_short(guild_id: int, text: str, source_lang: str, target_lang: str) -> str:
+async def _translate_short(guild_id: int, text: str, source_lang: str, target_lang: str,
+                           local_only: bool = False) -> str:
     if source_lang == target_lang:
         return text
-    res = await chain.translate(http_session, guild_id, [text], source_lang, target_lang)
+    res = await chain.translate(http_session, guild_id, [text], source_lang, target_lang, local_only=local_only)
     return (res.texts[0] or text).strip()
 
 
@@ -1050,7 +1077,10 @@ async def _bridge_message(
     context = context_buffer.recent(ctx_key, message.id, message.author.id)
     if payload.segments[0].strip():
         snippet = " ".join(payload.segments[0].split())[:220]
-        context_buffer.add(ctx_key, message.id, f"{message.author.display_name}: {snippet}", message.author.id)
+        context_buffer.add(ctx_key, message.id, f"{message.author.display_name}: {snippet}", message.author.id,
+                           local_only)
+    if payload.forwarded and not local_only:
+        local_only = await forwarded_local_only(message)
 
     (files_data, extra_lines), results, reply_ctx = await asyncio.gather(
         download_attachments(guild, payload.attachments),
@@ -1186,10 +1216,13 @@ async def _apply_edit(message: discord.Message, parent_id: int, mappings: List[T
     if not target_langs:
         return
 
+    context_buffer.forget([message.id])                    # alter Text nicht mehr als Kontext
+    local_only = db.is_local_only(message.author.id)
+    if payload.forwarded and not local_only:
+        local_only = await forwarded_local_only(message)
     context = context_buffer.recent(await context_key(message, guild_id, bridge_id), message.id, message.author.id)
     results = await translate_for_langs(
-        guild, source_lang, sorted(set(target_langs.values())), payload.segments, context,
-        db.is_local_only(message.author.id),
+        guild, source_lang, sorted(set(target_langs.values())), payload.segments, context, local_only,
     )
     reply_ctx = await resolve_reply_ctx(message)
     avatar_url = message.author.display_avatar.url if message.author.display_avatar else None
@@ -1244,6 +1277,7 @@ async def _handle_deleted(guild_id: Optional[int], channel_id: int, message_ids:
     channel = guild.get_channel_or_thread(channel_id)
     if channel is not None and not db.is_bridged(parent_id_of(channel)):
         return
+    context_buffer.forget(message_ids)
     for message_id in message_ids:
         mappings = await db.get_message_mappings(message_id)
         if not mappings:
@@ -1296,7 +1330,8 @@ async def on_thread_update(before: discord.Thread, after: discord.Thread):
         lang = tr.normalize_lang(target_info[2])
         kwargs: Dict[str, Any] = {}
         if renamed:
-            kwargs["name"] = (await _translate_short(guild.id, after.name, source_lang, lang))[:100] or after.name
+            kwargs["name"] = (await _translate_short(guild.id, after.name, source_lang, lang,
+                                                     db.is_local_only(after.owner_id or 0)))[:100] or after.name
         if retagged and is_forum(mirror.parent):
             kwargs["applied_tags"] = await map_forum_tags(guild, after.parent, after.applied_tags, mirror.parent,
                                                           source_lang, lang)
@@ -1423,15 +1458,39 @@ async def on_raw_reaction_clear_emoji(payload: discord.RawReactionClearEmojiEven
 # /yatb (nur Admins): info, guide, status, reset, uninstall + Gruppen bridge, keys, log
 # /yatb-user (alle Nutzer): privacy, help
 # Befehlsnamen bleiben englisch; Beschreibungen übersetzt YatbTranslator in die Sprache des Discord-Clients.
-yatb_group = app_commands.Group(
+def is_guild_admin(interaction: discord.Interaction) -> bool:
+    """Aktuelle Rechte (nicht nur die Befehls-Voreinstellung, die Server ändern können): Administrator oder Eigentümer."""
+    user, guild = interaction.user, interaction.guild
+    if guild is None or not isinstance(user, discord.Member):
+        return False
+    return user.id == guild.owner_id or user.guild_permissions.administrator
+
+
+async def deny_non_admin(interaction: discord.Interaction) -> bool:
+    """True = darf weiter. Sonst kurze Antwort und False."""
+    if is_guild_admin(interaction):
+        return True
+    send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+    await send(tx(interaction.locale, "admin_only"), ephemeral=True)
+    return False
+
+
+class AdminGroup(app_commands.Group):
+    """/yatb und Untergruppen: jede Ausführung prüft die AKTUELLEN Admin-Rechte."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await deny_non_admin(interaction)
+
+
+yatb_group = AdminGroup(
     name="yatb",
     description="YATB translation bridges (admin settings)",
     default_permissions=discord.Permissions(administrator=True),
     guild_only=True,
 )
-bridge_group = app_commands.Group(name="bridge", description="Manage translation bridges", parent=yatb_group)
-keys_group = app_commands.Group(name="keys", description="Manage this server's API keys (stored encrypted)", parent=yatb_group)
-log_group = app_commands.Group(name="log", description="Log channel for notifications", parent=yatb_group)
+bridge_group = AdminGroup(name="bridge", description="Manage translation bridges", parent=yatb_group)
+keys_group = AdminGroup(name="keys", description="Manage this server's API keys (stored encrypted)", parent=yatb_group)
+log_group = AdminGroup(name="log", description="Log channel for notifications", parent=yatb_group)
 user_group = app_commands.Group(name="yatb-user", description="YATB settings for your own messages", guild_only=True)
 
 REQUIRED_PERMS = {
@@ -1473,7 +1532,7 @@ class ConfirmView(discord.ui.View):
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(tx(self.locale, "not_yours"), ephemeral=True)
             return False
-        return True
+        return await deny_non_admin(interaction)
 
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.danger)
     async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1824,6 +1883,8 @@ class KeyForm(discord.ui.Modal):
             self.add_item(self.f_limit)
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not await deny_non_admin(interaction):   # Formular kann 10 min offen sein
+            return
         await interaction.response.defer(ephemeral=True, thinking=True)
         loc, guild, prov = interaction.locale, interaction.guild, self.provider
         label = (self.f_label.component.value or "").strip() or None
@@ -1933,7 +1994,7 @@ class ProviderPicker(discord.ui.View):
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(tx(self.locale, "not_yours"), ephemeral=True)
             return False
-        return True
+        return await deny_non_admin(interaction)
 
     @discord.ui.select(min_values=1, max_values=1, options=[discord.SelectOption(label="-", value="-")])
     async def picker(self, interaction: discord.Interaction, select: discord.ui.Select):
@@ -2030,6 +2091,7 @@ async def reset_guild_cmd(interaction: discord.Interaction):
     async def do_reset(inter: discord.Interaction):
         await drop_guild_webhooks(inter.guild)
         await db.clear_guild_data(inter.guild_id)
+        context_buffer.forget_guild(inter.guild_id)
         await inter.followup.send(tx(inter.locale, "reset_done"), ephemeral=True)
 
     view = ConfirmView(interaction.user.id, interaction.locale, do_reset)
@@ -2042,6 +2104,7 @@ async def uninstall_cmd(interaction: discord.Interaction):
         guild = inter.guild
         await drop_guild_webhooks(guild)
         await db.clear_guild_data(guild.id)
+        context_buffer.forget_guild(guild.id)
         await inter.followup.send(tx(inter.locale, "uninstall_done"), ephemeral=True)
         await asyncio.sleep(2)
         await guild.leave()
@@ -2157,6 +2220,7 @@ async def on_guild_join(guild: discord.Guild):
 @bot.event
 async def on_guild_remove(guild: discord.Guild):
     await db.clear_guild_data(guild.id)
+    context_buffer.forget_guild(guild.id)
 
 
 @bot.event

@@ -72,7 +72,9 @@ def bot_facts() -> dict:
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
             func = node.value.func
             target = node.targets[0].id if isinstance(node.targets[0], ast.Name) else None
-            if isinstance(func, ast.Attribute) and func.attr == "Group" and target:
+            is_group = ((isinstance(func, ast.Attribute) and func.attr == "Group")
+                        or (isinstance(func, ast.Name) and func.id.endswith("Group")))   # auch AdminGroup
+            if is_group and target:
                 parent = next((k.value.id for k in node.value.keywords if k.arg == "parent"), None)
                 groups[target] = (groups[parent] + " " if parent else "/") + kw(node.value, "name")
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REQUIRED_PERMS":

@@ -1378,3 +1378,106 @@ COMMANDS_MT = {'es': {'Add a channel to a translation bridge': 'Añadir un canal
         'What this bot does with your messages': 'Что этот бот делает с твоими сообщениями',
         'YATB settings for your own messages': 'Настройки YATB для твоих сообщений',
         'YATB translation bridges (admin settings)': 'Мосты перевода YATB (настройки администратора)'}}
+
+# Nachtrag 2026-12-07: /yatb bots (Ausnahmeliste für andere Bots) - maschinell übersetzt mit gemini-3.1-flash-lite,
+# nicht von Muttersprachlern geprüft. Log-Meldungen (rep_bot_*) bleiben Englisch/Deutsch.
+_BOTS_MESSAGES = {'es': {'bots_added': '✅ Los mensajes de {bot} ahora también se traducen en los canales del puente. Solo se traducen '
+                      'texto e incrustaciones; los botones y menús del bot permanecen en el canal original. No '
+                      'añadas bots que copien o traduzcan mensajes por sí mismos (podría causar un bucle).',
+        'bots_already': 'ℹ️ {bot} ya está en la lista.',
+        'bots_full': '⚠️ La lista está llena (máx. {max} bots); elimina uno primero con `/yatb bots remove`.',
+        'bots_list': '🤖 Los mensajes de estos bots también se traducen: {bots}',
+        'bots_none': 'ℹ️ No se traducen otros bots. Añade uno con `/yatb bots add`.',
+        'bots_not_bot': '⚠️ {user} no es un bot; los mensajes de personas se traducen de todos modos.',
+        'bots_not_listed': 'ℹ️ {bot} no está en la lista.',
+        'bots_not_self': '⚠️ YATB no puede traducir sus propios mensajes (sería un bucle infinito).',
+        'bots_removed': '🗑️ Los mensajes de {bot} ya no se traducen.'},
+ 'fr': {'bots_added': '✅ Les messages de {bot} sont maintenant traduits dans les salons du bridge. Seuls le texte et '
+                      "les embeds sont traduits - les boutons et menus du bot restent dans le salon d'origine. "
+                      "N'ajoute pas de bots qui copient ou traduisent eux-mêmes les messages (cela pourrait créer "
+                      'une boucle).',
+        'bots_already': 'ℹ️ {bot} est déjà sur la liste.',
+        'bots_full': "⚠️ La liste est pleine (max. {max} bots) - retire-en un d'abord avec `/yatb bots remove`.",
+        'bots_list': '🤖 Les messages de ces bots sont aussi traduits : {bots}',
+        'bots_none': "ℹ️ Aucun autre bot n'est traduit. Ajoute-en un avec `/yatb bots add`.",
+        'bots_not_bot': "⚠️ {user} n'est pas un bot - les messages des personnes sont traduits de toute façon.",
+        'bots_not_listed': "ℹ️ {bot} n'est pas sur la liste.",
+        'bots_not_self': '⚠️ YATB ne peut pas traduire ses propres messages (cela créerait une boucle infinie).',
+        'bots_removed': '🗑️ Les messages de {bot} ne sont plus traduits.'},
+ 'it': {'bots_added': '✅ I messaggi di {bot} ora vengono tradotti anche nei canali del bridge. Vengono tradotti solo '
+                      'testo ed embed - i pulsanti e i menu del bot rimangono nel canale originale. Non aggiungere '
+                      'bot che copiano o traducono messaggi (potrebbe causare un loop).',
+        'bots_already': "ℹ️ {bot} è già nell'elenco.",
+        'bots_full': "⚠️ L'elenco è pieno (max. {max} bot) - rimuovine uno prima con `/yatb bots remove`.",
+        'bots_list': '🤖 Vengono tradotti anche i messaggi di questi bot: {bots}',
+        'bots_none': 'ℹ️ Nessun altro bot viene tradotto. Aggiungine uno con `/yatb bots add`.',
+        'bots_not_bot': '⚠️ {user} non è un bot - i messaggi delle persone vengono comunque tradotti.',
+        'bots_not_listed': "ℹ️ {bot} non è nell'elenco.",
+        'bots_not_self': '⚠️ YATB non può tradurre i propri messaggi (causerebbe un loop infinito).',
+        'bots_removed': '🗑️ I messaggi di {bot} non vengono più tradotti.'},
+ 'nl': {'bots_added': '✅ Berichten van {bot} worden nu ook vertaald in bridge-kanalen. Alleen tekst en embeds worden '
+                      "vertaald - knoppen en menu's van de bot blijven in het originele kanaal. Voeg geen bots toe "
+                      'die zelf berichten kopiëren of vertalen (dit kan een loop veroorzaken).',
+        'bots_already': 'ℹ️ {bot} staat al op de lijst.',
+        'bots_full': '⚠️ De lijst is vol (max. {max} bots) - verwijder er eerst een met `/yatb bots remove`.',
+        'bots_list': '🤖 Berichten van deze bots worden ook vertaald: {bots}',
+        'bots_none': 'ℹ️ Er worden geen andere bots vertaald. Voeg er een toe met `/yatb bots add`.',
+        'bots_not_bot': '⚠️ {user} is geen bot - berichten van mensen worden sowieso vertaald.',
+        'bots_not_listed': 'ℹ️ {bot} staat niet op de lijst.',
+        'bots_not_self': '⚠️ YATB kan zijn eigen berichten niet vertalen (dat zou een oneindige loop veroorzaken).',
+        'bots_removed': '🗑️ Berichten van {bot} worden niet langer vertaald.'},
+ 'ru': {'bots_added': '✅ Сообщения {bot} теперь тоже переводятся в каналах моста. Переводятся только текст и эмбеды '
+                      '— кнопки и меню бота остаются в исходном канале. Не добавляй ботов, которые сами копируют или '
+                      'переводят сообщения (это может вызвать цикл).',
+        'bots_already': 'ℹ️ {bot} уже в списке.',
+        'bots_full': '⚠️ Список полон (макс. {max} ботов) — сначала удали одного через `/yatb bots remove`.',
+        'bots_list': '🤖 Сообщения этих ботов тоже переводятся: {bots}',
+        'bots_none': 'ℹ️ Другие боты не переводятся. Добавь одного через `/yatb bots add`.',
+        'bots_not_bot': '⚠️ {user} не является ботом — сообщения людей переводятся в любом случае.',
+        'bots_not_listed': 'ℹ️ {bot} нет в списке.',
+        'bots_not_self': '⚠️ YATB не может переводить свои собственные сообщения (это вызовет бесконечный цикл).',
+        'bots_removed': '🗑️ Сообщения {bot} больше не переводятся.'}}
+_BOTS_COMMANDS = {'es': {'Also translate the messages of another bot in bridge channels': 'Traducir también los mensajes de otro bot '
+                                                                         'en los canales del puente',
+        'Other bots whose messages are translated too': 'Otros bots cuyos mensajes también se traducen',
+        'Show the bots whose messages are translated too': 'Mostrar los bots cuyos mensajes también se traducen',
+        'Stop translating the messages of a bot': 'Dejar de traducir los mensajes de un bot',
+        'The bot to remove from the list': 'El bot a eliminar de la lista',
+        'The bot whose messages should be translated (not YATB itself)': 'El bot cuyos mensajes deben traducirse (no '
+                                                                         'YATB)'},
+ 'fr': {'Also translate the messages of another bot in bridge channels': "Traduire aussi les messages d'un autre bot "
+                                                                         'dans les salons du bridge',
+        'Other bots whose messages are translated too': 'Autres bots dont les messages sont aussi traduits',
+        'Show the bots whose messages are translated too': 'Afficher les bots dont les messages sont aussi traduits',
+        'Stop translating the messages of a bot': "Arrêter de traduire les messages d'un bot",
+        'The bot to remove from the list': 'Le bot à retirer de la liste',
+        'The bot whose messages should be translated (not YATB itself)': 'Le bot dont les messages doivent être '
+                                                                         'traduits (pas YATB lui-même)'},
+ 'it': {'Also translate the messages of another bot in bridge channels': 'Traduci anche i messaggi di un altro bot '
+                                                                         'nei canali bridge',
+        'Other bots whose messages are translated too': 'Altri bot i cui messaggi vengono tradotti',
+        'Show the bots whose messages are translated too': 'Mostra i bot i cui messaggi vengono tradotti',
+        'Stop translating the messages of a bot': 'Smetti di tradurre i messaggi di un bot',
+        'The bot to remove from the list': "Il bot da rimuovere dall'elenco",
+        'The bot whose messages should be translated (not YATB itself)': 'Il bot di cui tradurre i messaggi (non '
+                                                                         'YATB stesso)'},
+ 'nl': {'Also translate the messages of another bot in bridge channels': 'Vertaal ook de berichten van een andere '
+                                                                         'bot in bridge-kanalen',
+        'Other bots whose messages are translated too': 'Andere bots waarvan de berichten ook worden vertaald',
+        'Show the bots whose messages are translated too': 'Toon de bots waarvan de berichten ook worden vertaald',
+        'Stop translating the messages of a bot': 'Stop met het vertalen van de berichten van een bot',
+        'The bot to remove from the list': 'De bot die van de lijst verwijderd moet worden',
+        'The bot whose messages should be translated (not YATB itself)': 'De bot waarvan de berichten vertaald '
+                                                                         'moeten worden (niet YATB zelf)'},
+ 'ru': {'Also translate the messages of another bot in bridge channels': 'Также переводить сообщения другого бота в '
+                                                                         'каналах моста',
+        'Other bots whose messages are translated too': 'Другие боты, чьи сообщения тоже переводятся',
+        'Show the bots whose messages are translated too': 'Показать ботов, чьи сообщения тоже переводятся',
+        'Stop translating the messages of a bot': 'Прекратить перевод сообщений бота',
+        'The bot to remove from the list': 'Бот, которого нужно удалить из списка',
+        'The bot whose messages should be translated (not YATB itself)': 'Бот, чьи сообщения нужно переводить (не '
+                                                                         'сам YATB)'}}
+for _lang, _table in _BOTS_MESSAGES.items():
+    MESSAGES_MT.setdefault(_lang, {}).update(_table)
+for _lang, _table in _BOTS_COMMANDS.items():
+    COMMANDS_MT.setdefault(_lang, {}).update(_table)

@@ -231,6 +231,35 @@ class AttachmentEditTests(unittest.TestCase):
         self.assertNotEqual(fewer.hash, plain.hash)
 
 
+class BridgeBotTests(unittest.TestCase):
+    def test_list_add_remove_clear(self):
+        gid = 7700
+        self.assertTrue(asyncio.run(db.add_bridge_bot(gid, 401, 1)))
+        self.assertFalse(asyncio.run(db.add_bridge_bot(gid, 401, 1)))           # schon eingetragen
+        self.assertTrue(db.is_bridge_bot(gid, 401))
+        self.assertFalse(db.is_bridge_bot(gid + 1, 401))                      # gilt nur für diesen Server
+        self.assertTrue(asyncio.run(db.remove_bridge_bot(gid, 401)))
+        self.assertFalse(asyncio.run(db.remove_bridge_bot(gid, 401)))
+        for i in range(db.MAX_BRIDGE_BOTS):
+            asyncio.run(db.add_bridge_bot(gid, 1000 + i, 1))
+        self.assertIsNone(asyncio.run(db.add_bridge_bot(gid, 5, 1)))           # Liste voll
+        asyncio.run(db.clear_guild_data(gid))
+        self.assertEqual(db.list_bridge_bots(gid), [])
+
+    def test_never_yatb_itself(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        asyncio.run(db.add_bridge_bot(7701, 42, 1))
+        with mock.patch.object(type(bot.bot), "user", new_callable=mock.PropertyMock,
+                               return_value=SimpleNamespace(id=99)):
+            self.assertTrue(bot.translate_bot(7701, 42))
+            self.assertFalse(bot.translate_bot(7701, 43))                      # nicht auf der Liste
+            self.assertFalse(bot.translate_bot(7701, 99))                      # YATB selbst nie
+            with mock.patch.object(bot, "BRIDGE_BOTS", True):
+                self.assertFalse(bot.translate_bot(7701, 99))
+                self.assertTrue(bot.translate_bot(7701, 43))
+
+
 class StatsForgetTests(unittest.TestCase):
     def test_forget_guild_removes_only_that_server(self):
         import stats

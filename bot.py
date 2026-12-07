@@ -10,7 +10,7 @@ werden synchronisiert.
 
 Optionale Umgebungsvariablen:
   DISCORD_TOKEN          (Pflicht)
-  BRIDGE_BOTS=1          Nachrichten anderer Bots (z. B. mit Embeds) ebenfalls überbrücken
+  BRIDGE_BOTS=1          Nachrichten ALLER anderen Bots überbrücken (Test); sonst nur die Ausnahmeliste /yatb bots
   CLEANUP_GUILD_COMMANDS=1  einmalig alte Guild-spezifische Slash-Commands entfernen
   siehe auch translator.py / database.py
 """
@@ -1047,6 +1047,14 @@ async def ensure_forum_post(
 
 
 # ----------------- Nachrichtenverteilung -----------------
+def translate_bot(guild_id: Optional[int], user_id: int) -> bool:
+    """Nachrichten/Reaktionen eines anderen Bots trotzdem übersetzen: Ausnahmeliste der Admins (/yatb bots) oder
+    BRIDGE_BOTS=1 (Test). YATB selbst nie - sonst übersetzte es seine eigenen Ausgaben endlos."""
+    if bot.user is None or user_id in (bot.user.id, bot.application_id):
+        return False
+    return BRIDGE_BOTS or db.is_bridge_bot(guild_id, user_id)
+
+
 @bot.event
 async def on_message(message: discord.Message):
     if message.guild is None:
@@ -1056,7 +1064,7 @@ async def on_message(message: discord.Message):
     is_crosspost = message.webhook_id is not None and bool(getattr(message.flags, "is_crossposted", False))
     if message.webhook_id is not None and not is_crosspost:
         return
-    if not is_crosspost and message.author.bot and not (BRIDGE_BOTS and bot.user and message.author.id != bot.user.id):
+    if not is_crosspost and message.author.bot and not translate_bot(message.guild.id, message.author.id):
         return
     if message.type not in (discord.MessageType.default, discord.MessageType.reply):
         return
@@ -1429,7 +1437,7 @@ def _reaction_relevant(payload) -> bool:
     if payload.guild_id is None or (bot.user is not None and getattr(payload, "user_id", None) == bot.user.id):
         return False
     member = getattr(payload, "member", None)
-    if member is not None and member.bot and not BRIDGE_BOTS:  # andere Bots (Umfragen, Rollen-Menüs) nicht spiegeln
+    if member is not None and member.bot and not translate_bot(payload.guild_id, member.id):  # andere Bots nicht
         return False
     guild = bot.get_guild(payload.guild_id)
     place = guild.get_channel_or_thread(payload.channel_id) if guild else None
@@ -1546,6 +1554,7 @@ yatb_group = AdminGroup(
 bridge_group = AdminGroup(name="bridge", description="Manage translation bridges", parent=yatb_group)
 keys_group = AdminGroup(name="keys", description="Manage this server's API keys (stored encrypted)", parent=yatb_group)
 log_group = AdminGroup(name="log", description="Log channel for notifications", parent=yatb_group)
+bots_group = AdminGroup(name="bots", description="Other bots whose messages are translated too", parent=yatb_group)
 user_group = app_commands.Group(name="yatb-user", description="YATB settings for your own messages", guild_only=True)
 
 REQUIRED_PERMS = {
@@ -1807,6 +1816,53 @@ async def bridge_list(interaction: discord.Interaction):
     embed.set_footer(text=tx(loc, "list_footer", engines=engines, log=f"#{interaction.guild.get_channel(rep_id)}"
                              if rep_id and interaction.guild.get_channel(rep_id) else tx(loc, "none")))
     await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+# ----------------- /yatb bots add | remove | list -----------------
+@bots_group.command(name="add", description="Also translate the messages of another bot in bridge channels")
+@app_commands.rename(bot_user="bot")
+@app_commands.describe(bot_user="The bot whose messages should be translated (not YATB itself)")
+async def bots_add(interaction: discord.Interaction, bot_user: discord.User):
+    loc = interaction.locale
+    if bot_user.id in {bot.user.id if bot.user else 0, bot.application_id}:
+        await _reply(interaction, tx(loc, "bots_not_self"))
+        return
+    if not bot_user.bot:
+        await _reply(interaction, tx(loc, "bots_not_bot", user=bot_user.mention))
+        return
+    added = await db.add_bridge_bot(interaction.guild_id, bot_user.id, interaction.user.id)
+    if added is None:
+        await _reply(interaction, tx(loc, "bots_full", max=db.MAX_BRIDGE_BOTS))
+        return
+    if not added:
+        await _reply(interaction, tx(loc, "bots_already", bot=bot_user.mention))
+        return
+    await _reply(interaction, tx(loc, "bots_added", bot=bot_user.mention))
+    await send_report(interaction.guild, tx(interaction.guild.preferred_locale, "rep_bot_added",
+                                            user=interaction.user.mention, bot=bot_user.mention))
+
+
+@bots_group.command(name="remove", description="Stop translating the messages of a bot")
+@app_commands.rename(bot_user="bot")
+@app_commands.describe(bot_user="The bot to remove from the list")
+async def bots_remove(interaction: discord.Interaction, bot_user: discord.User):
+    loc = interaction.locale
+    if not await db.remove_bridge_bot(interaction.guild_id, bot_user.id):
+        await _reply(interaction, tx(loc, "bots_not_listed", bot=bot_user.mention))
+        return
+    await _reply(interaction, tx(loc, "bots_removed", bot=bot_user.mention))
+    await send_report(interaction.guild, tx(interaction.guild.preferred_locale, "rep_bot_removed",
+                                            user=interaction.user.mention, bot=bot_user.mention))
+
+
+@bots_group.command(name="list", description="Show the bots whose messages are translated too")
+async def bots_list(interaction: discord.Interaction):
+    ids = db.list_bridge_bots(interaction.guild_id)
+    if not ids:
+        await _reply(interaction, tx(interaction.locale, "bots_none"))
+        return
+    await _reply(interaction, tx(interaction.locale, "bots_list", bots=", ".join(f"<@{i}>" for i in ids)),
+                 allowed_mentions=discord.AllowedMentions.none())
 
 
 # ----------------- /yatb keys add | edit | list | remove -----------------

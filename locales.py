@@ -110,6 +110,19 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "perms_missing": "⚠️ Missing permissions in {channel}: {perms}. The bridge may not work until they are granted.",
         "send_forbidden": "⚠️ I lack the permissions to bridge messages into {channel} (Manage Webhooks, Create Public "
                           "Threads, Send Messages in Threads).",
+        "bots_added": "✅ Messages of {bot} are now translated in bridge channels too. Only text and embeds are "
+                      "translated - buttons and menus of the bot stay in the original channel. Do not add bots that "
+                      "copy or translate messages themselves (that could cause a loop).",
+        "bots_already": "ℹ️ {bot} is already on the list.",
+        "bots_not_bot": "⚠️ {user} is not a bot - messages of people are translated anyway.",
+        "bots_not_self": "⚠️ YATB cannot translate its own messages (that would be an endless loop).",
+        "bots_full": "⚠️ The list is full (max. {max} bots) - remove one first with `/yatb bots remove`.",
+        "bots_removed": "🗑️ Messages of {bot} are no longer translated.",
+        "bots_not_listed": "ℹ️ {bot} is not on the list.",
+        "bots_none": "ℹ️ No other bots are translated. Add one with `/yatb bots add`.",
+        "bots_list": "🤖 Messages of these bots are translated too: {bots}",
+        "rep_bot_added": "🤖 **Bots:** {user} added {bot} - its messages in bridge channels are translated now.",
+        "rep_bot_removed": "🤖 **Bots:** {user} removed {bot} - its messages are no longer translated.",
         "rep_added": "➕ **Bridge:** {user} added {channel} to `{bridge}` ({lang}).",
         "rep_removed": "🗑️ **Bridge:** {user} removed {channel} ({lang}) from `{bridge}`.",
         # ---- /yatb keys (Formular)
@@ -303,6 +316,19 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "perms_missing": "⚠️ Fehlende Rechte in {channel}: {perms}. Die Bridge funktioniert evtl. erst, wenn sie vergeben sind.",
         "send_forbidden": "⚠️ Mir fehlen Rechte, um Nachrichten nach {channel} zu übertragen (Webhooks verwalten, "
                           "Öffentliche Threads erstellen, Nachrichten in Threads senden).",
+        "bots_added": "✅ Nachrichten von {bot} werden jetzt auch in Bridge-Kanälen übersetzt. Übersetzt werden nur "
+                      "Text und Embeds - Buttons und Menüs des Bots bleiben im Original-Kanal. Füge keine Bots hinzu, "
+                      "die selbst Nachrichten kopieren oder übersetzen (das könnte eine Schleife ergeben).",
+        "bots_already": "ℹ️ {bot} steht schon auf der Liste.",
+        "bots_not_bot": "⚠️ {user} ist kein Bot - Nachrichten von Personen werden sowieso übersetzt.",
+        "bots_not_self": "⚠️ YATB kann seine eigenen Nachrichten nicht übersetzen (das wäre eine Endlosschleife).",
+        "bots_full": "⚠️ Die Liste ist voll (max. {max} Bots) - entferne zuerst einen mit `/yatb bots remove`.",
+        "bots_removed": "🗑️ Nachrichten von {bot} werden nicht mehr übersetzt.",
+        "bots_not_listed": "ℹ️ {bot} steht nicht auf der Liste.",
+        "bots_none": "ℹ️ Es werden keine anderen Bots übersetzt. Hinzufügen mit `/yatb bots add`.",
+        "bots_list": "🤖 Nachrichten dieser Bots werden auch übersetzt: {bots}",
+        "rep_bot_added": "🤖 **Bots:** {user} hat {bot} hinzugefügt - seine Nachrichten in Bridge-Kanälen werden jetzt übersetzt.",
+        "rep_bot_removed": "🤖 **Bots:** {user} hat {bot} entfernt - seine Nachrichten werden nicht mehr übersetzt.",
         "rep_added": "➕ **Bridge:** {user} hat {channel} zu `{bridge}` ({lang}) hinzugefügt.",
         "rep_removed": "🗑️ **Bridge:** {user} hat {channel} ({lang}) aus `{bridge}` entfernt.",
         "form_pick_intro": "Für welchen Dienst ist der Key? Wähle ihn unten aus - danach öffnet sich ein Formular genau für "
@@ -429,6 +455,12 @@ COMMANDS: Dict[str, Dict[str, str]] = {
         "What this bot does with your messages": "Was dieser Bot mit deinen Nachrichten macht",
         "YATB settings for your own messages": "YATB-Einstellungen für deine eigenen Nachrichten",
         "YATB translation bridges (admin settings)": "YATB Übersetzungs-Bridges (Admin-Einstellungen)",
+        "Other bots whose messages are translated too": "Andere Bots, deren Nachrichten auch übersetzt werden",
+        "Also translate the messages of another bot in bridge channels": "Nachrichten eines anderen Bots in Bridge-Kanälen auch übersetzen",
+        "The bot whose messages should be translated (not YATB itself)": "Der Bot, dessen Nachrichten übersetzt werden sollen (nicht YATB selbst)",
+        "Stop translating the messages of a bot": "Nachrichten eines Bots nicht mehr übersetzen",
+        "The bot to remove from the list": "Der Bot, der von der Liste soll",
+        "Show the bots whose messages are translated too": "Bots anzeigen, deren Nachrichten auch übersetzt werden",
     },
 }
 

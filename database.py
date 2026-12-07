@@ -256,6 +256,17 @@ def _create_schema(conn: sqlite3.Connection):
         )
     """)
 
+    # Andere Bots, deren Nachrichten in Bridge-Kanälen trotzdem übersetzt werden (Ausnahmeliste der Admins)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS bridge_bots (
+            guild_id INTEGER NOT NULL,
+            bot_id INTEGER NOT NULL,
+            added_by INTEGER NOT NULL,
+            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (guild_id, bot_id)
+        )
+    """)
+
     # Foren-Bridges: Tag in Forum A <-> Tag in Forum B (in beide Richtungen gültig), von YATB angelegt oder zugeordnet
     conn.execute("""
         CREATE TABLE IF NOT EXISTS forum_tag_links (
@@ -470,6 +481,56 @@ def _reload_guilds():
 init_db()
 _reload_channels()
 _reload_guilds()
+
+
+# ----------------- Ausnahmeliste: andere Bots übersetzen -----------------
+MAX_BRIDGE_BOTS = 25
+_bridge_bots: Dict[int, set] = {}                         # guild_id -> {bot_id, ...}
+
+
+def _reload_bridge_bots():
+    global _bridge_bots
+    with _conn() as conn:
+        rows = conn.execute("SELECT guild_id, bot_id FROM bridge_bots").fetchall()
+    out: Dict[int, set] = {}
+    for gid, bid in rows:
+        out.setdefault(gid, set()).add(bid)
+    _bridge_bots = out
+
+
+def is_bridge_bot(guild_id: Optional[int], user_id: int) -> bool:
+    return guild_id is not None and user_id in _bridge_bots.get(guild_id, ())
+
+
+def list_bridge_bots(guild_id: int) -> List[int]:
+    return sorted(_bridge_bots.get(guild_id, ()))
+
+
+@_async
+def add_bridge_bot(guild_id: int, bot_id: int, added_by: int) -> Optional[bool]:
+    """True = neu, False = war schon eingetragen, None = Liste voll (MAX_BRIDGE_BOTS)."""
+    with _conn() as conn:
+        if conn.execute("SELECT 1 FROM bridge_bots WHERE guild_id = ? AND bot_id = ?", (guild_id, bot_id)).fetchone():
+            return False
+        if conn.execute("SELECT COUNT(*) FROM bridge_bots WHERE guild_id = ?", (guild_id,)).fetchone()[0] \
+                >= MAX_BRIDGE_BOTS:
+            return None
+        conn.execute("INSERT INTO bridge_bots (guild_id, bot_id, added_by) VALUES (?, ?, ?)",
+                     (guild_id, bot_id, added_by))
+    _reload_bridge_bots()
+    return True
+
+
+@_async
+def remove_bridge_bot(guild_id: int, bot_id: int) -> bool:
+    with _conn() as conn:
+        removed = conn.execute("DELETE FROM bridge_bots WHERE guild_id = ? AND bot_id = ?",
+                               (guild_id, bot_id)).rowcount > 0
+    _reload_bridge_bots()
+    return removed
+
+
+_reload_bridge_bots()
 
 
 # ----------------- Hilfsfunktionen -----------------
@@ -746,8 +807,10 @@ def clear_guild_data(guild_id: int):
         conn.execute("DELETE FROM bridge_channels WHERE guild_id = ?", (guild_id,))
         conn.execute("DELETE FROM thread_links WHERE guild_id = ?", (guild_id,))
         conn.execute("DELETE FROM message_mappings WHERE guild_id = ?", (guild_id,))
+        conn.execute("DELETE FROM bridge_bots WHERE guild_id = ?", (guild_id,))
     _reload_channels()
     _reload_guilds()
+    _reload_bridge_bots()
 
 
 # ----------------- Bridge-Kanäle -----------------

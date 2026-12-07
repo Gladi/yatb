@@ -207,3 +207,5 @@ LIMIT_SHORT = [
     "Who is leading the next armada?", "Daily goals done, logging off.", "That boss was brutal lol.",
     "Need two more for the territory push.", "gg everyone, well played.",
 ]
+
+ATTACH_PROBE = "Two small files for the attachment check - one of them will be removed in a moment."

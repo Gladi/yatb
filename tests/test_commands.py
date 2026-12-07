@@ -204,6 +204,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class AttachmentEditTests(unittest.TestCase):
+    def att(self, aid, name, size=10):
+        from types import SimpleNamespace
+        return SimpleNamespace(id=aid, filename=name, size=size, url=f"https://cdn.example/{name}")
+
+    def test_split_and_links(self):
+        from types import SimpleNamespace
+        guild = SimpleNamespace(filesize_limit=100)
+        todo, linked = bot.split_attachments(guild, [self.att(1, "a.png"), self.att(2, "big.mp4", 500)])
+        self.assertEqual([a.filename for a in todo], ["a.png"])
+        self.assertEqual(bot.attachment_link(linked[0]), "📎 [big.mp4](https://cdn.example/big.mp4)")
+
+    def test_kept_attachments(self):
+        mirrored = [self.att(10, "a.png"), self.att(11, "b.png"), self.att(12, "a.png")]
+        self.assertIsNone(bot.kept_attachments(mirrored, ["a.png", "b.png", "a.png"]))     # nichts entfernt
+        self.assertEqual([a.id for a in bot.kept_attachments(mirrored, ["a.png"])], [10])
+        self.assertEqual(bot.kept_attachments(mirrored, []), [])
+
+    def test_hash_sees_removed_attachments(self):
+        plain = bot.Payload(segments=["hi"])
+        self.assertEqual(plain.hash, bot.Payload(segments=["hi"]).hash)
+        with_files = bot.Payload(segments=["hi"], attachments=[self.att(1, "a.png"), self.att(2, "b.png")])
+        fewer = bot.Payload(segments=["hi"], attachments=[self.att(1, "a.png")])
+        self.assertNotEqual(with_files.hash, fewer.hash)
+        self.assertNotEqual(fewer.hash, plain.hash)
+
+
 class StatsForgetTests(unittest.TestCase):
     def test_forget_guild_removes_only_that_server(self):
         import stats

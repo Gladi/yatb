@@ -346,6 +346,7 @@ async def sync_tests(d: Discord, rep: Report, channels, src_id, targets, first_i
                 await asyncio.sleep(1.0)
             rep.line("OK" if edited else "FAIL", "edit", name, short(edited["content"], 80) if edited else "Spiegel nicht bearbeitet")
 
+    await attachment_edit_test(d, rep, channels, src_id, targets)
     await reaction_tests(d, rep, channels, src_id, targets)
 
     probe, mirrors = await post_and_wait(d, src_id, targets, msgs.DELETE_PROBE)
@@ -360,6 +361,34 @@ async def sync_tests(d: Discord, rep: Report, channels, src_id, targets, first_i
                     break
                 await asyncio.sleep(1.0)
             rep.line("OK" if gone else "FAIL", "delete", name, "Spiegel gelöscht" if gone else "Spiegel noch da")
+
+
+async def attachment_edit_test(d: Discord, rep: Report, channels, src_id, targets):
+    """Zwei Dateien senden, eine per Bearbeiten entfernen - die Spiegel behalten nur die verbliebene."""
+    form = aiohttp.FormData()
+    form.add_field("payload_json", json.dumps({"content": msgs.ATTACH_PROBE, "allowed_mentions": NO_PINGS,
+                                               "attachments": [{"id": 0, "filename": "keep.txt"},
+                                                               {"id": 1, "filename": "drop.txt"}]}))
+    form.add_field("files[0]", b"stays", filename="keep.txt", content_type="text/plain")
+    form.add_field("files[1]", b"goes away", filename="drop.txt", content_type="text/plain")
+    t0 = time.monotonic()
+    st, probe = await d.req("POST", f"/channels/{src_id}/messages", data=form)
+    if st != 200:
+        rep.line("FAIL", "attachment edit", "-", f"Senden HTTP {st}")
+        return
+    mirrors = {t: await collect_mirror(d, t, probe["id"], t0 + WAIT) for t in targets}
+    keep = [a for a in probe.get("attachments", []) if a["filename"] == "keep.txt"]
+    await d.req("PATCH", f"/channels/{src_id}/messages/{probe['id']}", json={"attachments": keep})
+    for t, got in mirrors.items():
+        name, deadline, files = channels[t]["name"], time.monotonic() + WAIT, None
+        while got and time.monotonic() < deadline:
+            st, cur = await d.req("GET", f"/channels/{t}/messages/{got[0]['id']}")
+            files = sorted(a["filename"] for a in (cur or {}).get("attachments", [])) if st == 200 else None
+            if files == ["keep.txt"]:
+                break
+            await asyncio.sleep(1.0)
+        rep.line("OK" if files == ["keep.txt"] else "FAIL", "attachment edit", name,
+                 f"Anhänge danach: {files}" if got else "keine Übertragung")
 
 
 async def _reaction_counts(d: Discord, channel_id: str, message_id: str) -> Dict[str, int]:

@@ -399,7 +399,9 @@ async def _send_webhook_chunk(
 async def _edit_webhook_message(
     channel: discord.TextChannel, message_id: int, thread_id: Optional[int],
     content: Optional[str], embeds: Optional[List[discord.Embed]] = None,
+    keep_files: Optional[List[str]] = None,
 ):
+    """keep_files: Dateinamen, die im Original noch hängen - andere Anhänge der Spiegel-Nachricht werden entfernt."""
     webhook = await get_webhook(channel, create=False)
     if webhook is None:
         return
@@ -409,6 +411,11 @@ async def _edit_webhook_message(
     if thread_id:
         kwargs["thread"] = discord.Object(id=thread_id)
     try:
+        if keep_files is not None:
+            mirrored = await webhook.fetch_message(message_id, **({"thread": kwargs["thread"]} if thread_id else {}))
+            kept = kept_attachments(mirrored.attachments, keep_files)
+            if kept is not None:
+                kwargs["attachments"] = kept
         await webhook.edit_message(message_id, **kwargs)
     except discord.NotFound:
         pass
@@ -585,7 +592,13 @@ class Payload:
 
     @property
     def hash(self) -> str:
-        return hashlib.sha1("\x1f".join(self.segments).encode()).hexdigest()[:16]
+        """Texte plus Anhänge (IDs) - ein Bearbeiten, das nur Anhänge entfernt, zählt auch als Änderung.
+        Ohne Anhänge derselbe Wert wie früher (gespeicherte Hashes bleiben gültig)."""
+        raw = "\x1f".join(self.segments)
+        ids = [str(getattr(a, "id", "")) for a in self.attachments]
+        if ids:
+            raw += "\x1e" + ",".join(ids)
+        return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
 def _add_segment(segments: List[str], text: Optional[str]) -> Optional[int]:
@@ -789,29 +802,50 @@ async def build_reply_header(guild: discord.Guild, ctx: Optional[ReplyCtx], targ
 
 
 # ----------------- Anhänge -----------------
+def attachment_link(att) -> str:
+    return f"📎 [{att.filename.replace('[', '(').replace(']', ')')}]({att.url})"
+
+
+def split_attachments(guild: discord.Guild, attachments: List[Any]) -> Tuple[List[Any], List[Any]]:
+    """(hochladen, nur verlinken): zu große oder überzählige Anhänge werden als Link angehängt."""
+    limit = min(getattr(guild, "filesize_limit", 10 * 1024 * 1024), MAX_FILE_BYTES)
+    todo, linked, total = [], [], 0
+    for att in attachments:
+        if len(todo) >= 10 or att.size > limit or total + att.size > limit:
+            linked.append(att)
+            continue
+        total += att.size
+        todo.append(att)
+    return todo, linked
+
+
+def kept_attachments(mirrored: List[Any], keep_names: List[str]) -> Optional[List[Any]]:
+    """Anhänge der Spiegel-Nachricht, die im Original noch vorhanden sind (Abgleich über den Dateinamen, Duplikate
+    gezählt). None = nichts zu entfernen."""
+    remaining: Dict[str, int] = {}
+    for name in keep_names:
+        remaining[name] = remaining.get(name, 0) + 1
+    kept = []
+    for att in mirrored:
+        if remaining.get(att.filename, 0) > 0:
+            remaining[att.filename] -= 1
+            kept.append(att)
+    return kept if len(kept) != len(mirrored) else None
+
+
 async def download_attachments(
     guild: discord.Guild, attachments: List[Any]
 ) -> Tuple[List[Tuple[bytes, str, Optional[str]]], List[str]]:
     """Lädt Anhänge herunter. Zu große oder überzählige werden als Link angehängt."""
-    limit = min(getattr(guild, "filesize_limit", 10 * 1024 * 1024), MAX_FILE_BYTES)
-
-    def link(att) -> str:
-        return f"📎 [{att.filename.replace('[', '(').replace(']', ')')}]({att.url})"
-
-    todo, extra, total = [], [], 0
-    for att in attachments:
-        if len(todo) >= 10 or att.size > limit or total + att.size > limit:
-            extra.append(link(att))
-            continue
-        total += att.size
-        todo.append(att)
+    todo, linked = split_attachments(guild, attachments)
+    extra = [attachment_link(att) for att in linked]
 
     results = await asyncio.gather(*(att.read() for att in todo), return_exceptions=True)
     files: List[Tuple[bytes, str, Optional[str]]] = []
     for att, res in zip(todo, results):
         if isinstance(res, Exception):
             log.warning("Anhang konnte nicht geladen werden (%s): %s", att.filename, type(res).__name__)
-            extra.append(link(att))
+            extra.append(attachment_link(att))
         else:
             files.append((res, att.filename, getattr(att, "description", None)))
     return files, extra
@@ -1226,6 +1260,9 @@ async def _apply_edit(message: discord.Message, parent_id: int, mappings: List[T
     )
     reply_ctx = await resolve_reply_ctx(message)
     avatar_url = message.author.display_avatar.url if message.author.display_avatar else None
+    uploaded, linked = split_attachments(guild, payload.attachments)
+    keep_names = [att.filename for att in uploaded]
+    link_lines = [attachment_link(att) for att in linked]
 
     for target_id, rows in by_target.items():
         target_channel = guild.get_channel(target_id)
@@ -1237,7 +1274,7 @@ async def _apply_edit(message: discord.Message, parent_id: int, mappings: List[T
         thread_id = rows[0][2]
 
         header = await build_reply_header(guild, reply_ctx, target_id)
-        content = render_content(payload, res.texts, FORWARD_LABEL.get(lang, "Forwarded"), [])
+        content = render_content(payload, res.texts, FORWARD_LABEL.get(lang, "Forwarded"), link_lines)
         chunks = tr.split_message(content, 1950 - (len(header) + 1 if header else 0)) or [""]
         if header:
             chunks[0] = f"{header}\n{chunks[0]}" if chunks[0] else header
@@ -1245,11 +1282,13 @@ async def _apply_edit(message: discord.Message, parent_id: int, mappings: List[T
 
         existing = [(r[0], r[3]) for r in rows]
         last = len(chunks) - 1
+        # Dateien hingen am letzten Teil (Forum: ggf. am Beitrag) - dort entfernte Anhänge auch entfernen
+        file_parts = {len(existing) - 1} | ({0} if is_forum(target_channel) else set())
         for idx, chunk in enumerate(chunks):
             if idx < len(existing):
                 webhook_dispatcher.dispatch(
                     target_id, _edit_webhook_message, target_channel, existing[idx][0], thread_id,
-                    chunk or None, embeds if idx == last else None,
+                    chunk or None, embeds if idx == last else None, keep_names if idx in file_parts else None,
                 )
             else:  # Text ist länger geworden -> zusätzliche Nachricht
                 webhook_dispatcher.dispatch(

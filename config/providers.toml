@@ -43,6 +43,15 @@ eea_free_allowed = false   # Gemini-API-Bedingungen: im EWR/UK/CH nur bezahlte D
 price_in = 0.25
 price_out = 1.50
 currency = "USD"
+# Ohne Denken (Benchmark 2026-12-06 lief so; 3.8-flash kennt kein "minimal", "none" geht bei beiden Modellen).
+extra = { reasoning_effort = "none" }
+# Zweiter Versuch mit 3.8 Flash, wenn die Prüfung die Antwort von 3.1 Flash-Lite verwirft (Benchmark 2026-12-06:
+# 213/213 schwere Fälle ok, rettet 15 von 35 verworfenen, Ø 2,5 s; größere Modelle retten kaum mehr, kosten 6-18x und
+# brauchen 4-13 s). Preise ab 01.01.2027 laut Preisseite (gelesen 2026-12-06; bis dahin $0.75 / $3.75) - bis Jahresende
+# rechnet YATB also etwas zu teuer, das Budget greift eher früher.
+fallback_model = "gemini-3.8-flash"
+fallback_price_in = 1.50
+fallback_price_out = 7.50
 privacy_free = "Gemini free tier (no billing): not permitted when the bot serves users in the EEA, UK or Switzerland (Gemini API terms) - YATB only uses Gemini keys with billing enabled."
 privacy_paid = "Gemini paid tier: Google does not use the content to improve its products; prompts are logged for a limited time to detect abuse. Processed by Google worldwide."
 

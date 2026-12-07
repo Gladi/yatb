@@ -77,13 +77,110 @@ def _numbers(text: str) -> Counter:
     return Counter(DIGITS_RE.findall(THOUSANDS_RE.sub("", URL_RE.sub("", text))))
 
 
+# Uhrzeiten werden vor dem Zahlenvergleich auf (Stunde, Minute) gebracht - Übersetzungen schreiben sie in der
+# Landesform um: "9 PM" -> "21 Uhr", "21h" -> "21:00", "11:59 PM" -> "23h59" (Benchmark 2026-12-06: der häufigste
+# Fehlalarm). Eine andere Uhrzeit bleibt ein Fehler ("20:00" -> "21:00").
+AMPM_RE = re.compile(r"(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?\s?([ap])\.?\s?m\b\.?", re.I)
+CLOCK_RE = re.compile(r"(?<![\d:.])(\d{1,2})(?::|\s?h\s?|ч)(\d{2})(?![\d:])", re.I)   # 21:00, 21h00, 9 h 15
+HOUR_RE = re.compile(r"(?<![\d:.])(\d{1,2})\s?(?:uhr|uur|h|hs|heures?|horas?|ore|час(?:а|ов)?)(?!\w)", re.I)
+
+# Zahlwörter, die eine Übersetzung als Ziffer schreiben darf (und umgekehrt): "two minutes" -> "2 минуты",
+# "sixty years" -> "60 Jahren", "the 5th" -> "el quinto". Nur ganze Wörter, klein geschrieben.
+_NUMBER_WORDS = {
+    1: "one first eins ein eine erste erster ersten un une premier première uno una primero primera primer primo prima "
+       "één een eerste один одна одно первый первая первое",
+    2: "two second zwei zwo zweite zweiter zweiten deux deuxième dos segundo segunda due secondo seconda twee tweede "
+       "два две двух второй вторая",
+    3: "three third drei dritte dritter dritten trois troisième tres tercero tercera tercer tre terzo terza drie derde "
+       "три трёх трех третий третья",
+    4: "four fourth vier vierte vierter vierten quatre quatrième cuatro cuarto cuarta quattro quarto quarta vierde "
+       "четыре четырёх четырех четвёртый четвертый",
+    5: "five fifth fünf fünfte fünfter fünften cinq cinquième cinco quinto quinta cinque vijf vijfde пять пяти пятый",
+    6: "six sixth sechs sechste sechster sechsten sixième seis sexto sexta sei sesto sesta zes zesde шесть шести шестой",
+    7: "seven seventh sieben siebte siebter siebten sept septième siete séptimo séptima sette settimo settima zeven "
+       "zevende семь семи седьмой",
+    8: "eight eighth acht achte achter achten huit huitième ocho octavo octava otto ottavo ottava achtste восемь "
+       "восьми восьмой",
+    9: "nine ninth neun neunte neunter neunten neuf neuvième nueve noveno novena nove nono nona negen negende девять "
+       "девяти девятый",
+    10: "ten tenth zehn zehnte zehnter zehnten dix dixième diez décimo décima dieci decimo decima tien tiende десять "
+        "десяти десятый",
+    11: "eleven elf onze once undici одиннадцать",
+    12: "twelve zwölf douze doce dodici twaalf двенадцать",
+    15: "fifteen fünfzehn quinze quince quindici vijftien пятнадцать",
+    20: "twenty zwanzig vingt veinte venti twintig двадцать",
+    30: "thirty dreißig trente treinta trenta dertig тридцать",
+    50: "fifty fünfzig cinquante cincuenta cinquanta vijftig пятьдесят",
+    60: "sixty sechzig soixante sesenta sessanta zestig шестьдесят",
+    100: "hundred hundert cent cien ciento cento honderd сто",
+}
+NUMBER_WORDS = {w: str(n) for n, words in _NUMBER_WORDS.items() for w in words.split()}
+
+
+def _times(text: str):
+    """Uhrzeiten als Liste (Stunde, Minute) und der Text ohne sie."""
+    found = []
+
+    def keep(h: int, m: int):
+        if h <= 24 and m < 60:
+            found.append((h, m))
+            return " "
+        return None
+
+    def ampm(mt):
+        h, m = int(mt.group(1)), int(mt.group(2) or 0)
+        if not 1 <= h <= 12:
+            return mt.group(0)
+        h = h % 12 + (12 if mt.group(3).lower() == "p" else 0)
+        return keep(h, m) or mt.group(0)
+
+    text = AMPM_RE.sub(ampm, text)
+    text = CLOCK_RE.sub(lambda mt: keep(int(mt.group(1)), int(mt.group(2))) or mt.group(0), text)
+    text = HOUR_RE.sub(lambda mt: keep(int(mt.group(1)), 0) or mt.group(0), text)
+    return found, text
+
+
+def _take_hour(times, extra: Counter) -> list:
+    """Uhrzeiten, die auf der anderen Seite nur als nackte Zahl stehen ("alle 21" -> "9 PM", "24 hours" -> "24 heures"):
+    Stunde (24 h oder 12 h) und ggf. Minute aus den überzähligen Zahlen der anderen Seite nehmen. Rückgabe: was übrig
+    bleibt."""
+    left = []
+    for h, m in times:
+        hours = [str(h)] + ([str(h - 12)] if h > 12 else []) + (["12"] if h in (0, 12) else [])
+        hour = next((x for x in hours if extra[x] > 0), None)
+        minute = next((x for x in (f"{m:02d}", str(m)) if extra[x] > 0), None) if m else ""
+        if hour and minute is not None:
+            extra[hour] -= 1
+            if minute:
+                extra[minute] -= 1
+        else:
+            left.append((h, m))
+    return left
+
+
 def numbers_changed(src: str, out: str) -> bool:
-    """Neue oder veränderte Zahlen sind nie erlaubt (z. B. 20:00 -> 21:00). Wegfallen dürfen nur 1 und 2, die in
-    Redewendungen aufgehen ("mehr als 1 mal" -> "не раз", "1-2" -> "ein, zwei")."""
-    s, o = _numbers(src), _numbers(out)
-    if o - s:
+    """Neue oder veränderte Zahlen sind nie erlaubt (z. B. 20:00 -> 21:00). Uhrzeiten zählen nach Stunde und Minute,
+    egal in welcher Schreibweise; Zahlwörter dürfen zu Ziffern werden und umgekehrt. Wegfallen dürfen sonst nur 1 und 2,
+    die in Redewendungen aufgehen ("mehr als 1 mal" -> "не раз", "1-2" -> "ein, zwei")."""
+    src, out = URL_RE.sub(" ", src), URL_RE.sub(" ", out)
+    st, src_rest = _times(src)
+    ot, out_rest = _times(out)
+    for t in list(ot):
+        if t in st:
+            st.remove(t)
+            ot.remove(t)
+    s, o = _numbers(src_rest), _numbers(out_rest)
+    new, lost = o - s, s - o
+    if _take_hour(st, new) or _take_hour(ot, lost):
         return True
-    return any(n not in ("1", "2") for n in s - o)
+    for words, diff in ((src_rest, new), (out_rest, lost)):   # "two" -> "2" bzw. "5th" -> "quinto"
+        for word in WORD_RE.findall(words.lower()):
+            n = NUMBER_WORDS.get(word)
+            if n and diff[n] > 0:
+                diff[n] -= 1
+    if +new:
+        return True
+    return any(n not in ("1", "2") for n in +lost)
 
 
 def _sentences(text: str) -> int:

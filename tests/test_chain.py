@@ -273,9 +273,10 @@ class ChainTests(unittest.TestCase):
         res = self.translate()
         self.assertEqual(res.engines, ["[AI]"])
         self.assertEqual(self.calls, ["gemini", "gemini", "mistral"])   # 2. Versuch mit Hinweis, dann nächste KI
+        self.assertEqual(self.models[:2], ["gemini-3.1-flash-lite", "gemini-3.8-flash"])   # Ersatzmodell beim 2. Versuch
         gem = [r for r in stats._pending if r[3] == "gemini"]
         self.assertEqual([(g[11], g[13], g[16]) for g in gem],
-                         [("validator_rejected", 0, "bold;retry"), ("validator_rejected", 1, "retry:bold")])
+                         [("validator_rejected", 0, "bold;fallback"), ("validator_rejected", 1, "fallback:bold")])
         self.assertIn("bold **", self.hints[1])
 
     def test_formatting_fallback_to_stronger_model(self):

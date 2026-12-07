@@ -61,6 +61,35 @@ class AiChecksTests(unittest.TestCase):
     def test_changed_or_dropped_numbers_are_rejected(self):
         self.assertIn("numbers", self.check("The armada starts at 20:00.", "Die Armada startet um 21:00."))
         self.assertIn("numbers", self.check("The meeting is at 20:00. Bring kits.", "Es gibt ein Treffen. Bringt Kits mit."))
+        changed = [
+            ("Armada at 8 PM.", "Armada um 21 Uhr."),
+            ("Armada um 21 Uhr.", "Armada at 10 PM."),
+            ("Armada at 9pm, bring kits.", "Armada um 21:30, bringt Kits."),
+            ("Qualcuno ha posto per l'armata delle 21?", "Does anyone have room for the 10 PM armada?"),
+            ("Bring 5 kits.", "Bringt 6 Kits mit."),
+            ("Give it two weeks.", "Gib ihm 3 Wochen."),
+            ("Event ends at 11:59 PM UTC.", "L'événement se termine à 22h59 UTC."),
+        ]
+        for src, out in changed:
+            self.assertIn("numbers", self.check(src, out), src)
+
+    def test_rewritten_times_and_number_words_pass(self):
+        """Benchmark 2026-12-06: Uhrzeiten in Landesform und Zahlwörter waren der häufigste Fehlalarm."""
+        ok = [
+            ("Armada at 8 PM.", "Armada um 20 Uhr."),
+            ("Wer hat noch Platz in der Armada um 21 Uhr?", "Who still has room in the armada at 9 PM?"),
+            ("Quelqu'un a de la place pour l'armada de 21h ?", "Qualcuno ha posto per l'armada delle 21:00?"),
+            ("Qualcuno ha posto per l'armata delle 21?", "Does anyone have room for the 9 PM armada?"),
+            ("until September 8 at 11:59 PM UTC.", "jusqu'au 8 septembre à 23h59 UTC."),
+            ("It starts at 9:15 AM PDT/16:15 UTC.", "Ça commence à 9 h 15 PDT / 16 h 15 UTC."),
+            ("HYPE has 9am to 9pm to pick.", "HYPE hat von 9 bis 21 Uhr Zeit zum Wählen."),
+            ("24 hour shields have been issued.", "Des boucliers de 24 heures ont été distribués."),
+            ("Give it two weeks.", "Gib ihm 2 Wochen."),
+            ("You were number 2 alliance, now number 4.", "Eravate la seconda alleanza, ora la quarta."),
+            ("the 5-th territory for the winner", "el quinto territorio para el ganador"),
+        ]
+        for src, out in ok:
+            self.assertEqual(self.check(src, out), [], src)
 
     def test_normal_translations_pass(self):
         ok = [
@@ -87,8 +116,8 @@ class AiChecksTests(unittest.TestCase):
             self.assertFalse(validator.wrong_language(out, tgt), out)
 
     def test_checks_only_for_ai(self):
-        self.assertEqual(validator.problems("Armada at 8 PM.", "Armada um 20 Uhr."), [])
-        self.assertIn("numbers", validator.problems("Armada at 8 PM.", "Armada um 20 Uhr.", ai=True))
+        self.assertEqual(validator.problems("Armada at 8 PM.", "Armada um 21 Uhr."), [])
+        self.assertIn("numbers", validator.problems("Armada at 8 PM.", "Armada um 21 Uhr.", ai=True))
 
 
 if __name__ == "__main__":

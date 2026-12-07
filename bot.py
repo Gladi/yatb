@@ -1209,9 +1209,9 @@ async def _apply_edit(message: discord.Message, parent_id: int, mappings: List[T
     for row in mappings:
         by_target.setdefault(row[1], []).append(row)
 
-    target_langs = {
+    target_langs = {                                       # nur Kanäle, die noch in DIESER Brücke sind
         t_id: tr.normalize_lang(t_info[2])
-        for t_id in by_target if (t_info := db.get_bridge_channel_info(t_id))
+        for t_id in by_target if (t_info := db.get_bridge_channel_info(t_id)) and t_info[1] == bridge_id
     }
     if not target_langs:
         return
@@ -1319,7 +1319,7 @@ async def on_thread_update(before: discord.Thread, after: discord.Thread):
     guild, source_lang = after.guild, tr.normalize_lang(info[2])
     for thread_id, parent_id in await db.group_threads(after.id):
         target_info = db.get_bridge_channel_info(parent_id)
-        if thread_id == after.id or target_info is None:
+        if thread_id == after.id or target_info is None or target_info[1] != info[1]:   # nur dieselbe Brücke
             continue
         mirror = guild.get_thread(thread_id)
         if mirror is None:
@@ -1354,6 +1354,16 @@ async def on_thread_update(before: discord.Thread, after: discord.Thread):
 _reaction_locks: "weakref.WeakValueDictionary[int, asyncio.Lock]" = weakref.WeakValueDictionary()
 
 
+def _bridge_of(place_id: int) -> Optional[str]:
+    """Brücke eines Kanals oder Threads (über den Elternkanal) - None, wenn nicht (mehr) überbrückt."""
+    info = db.get_bridge_channel_info(place_id)
+    if info is None:
+        place = bot.get_channel(place_id)
+        parent_id = getattr(place, "parent_id", None)
+        info = db.get_bridge_channel_info(parent_id) if parent_id else None
+    return info[1] if info else None
+
+
 async def reaction_copies(channel_id: int, message_id: int) -> List[Tuple[int, int]]:
     """Alle Fassungen einer gespiegelten Nachricht als [(ort_id, nachricht_id), ...], Original zuerst; sonst []."""
     origin = await db.find_origin(message_id)
@@ -1361,8 +1371,14 @@ async def reaction_copies(channel_id: int, message_id: int) -> List[Tuple[int, i
     rows = await db.get_message_mappings(source_id)
     if not rows:
         return []
+    source_bridge = _bridge_of(source_place)
+    if source_bridge is None:
+        return []                                        # Original nicht mehr in einer Brücke
     copies, seen = [(source_place, source_id)], set()
     for target_id, target_channel, target_thread, chunk, _hash in rows:
+        info = db.get_bridge_channel_info(target_channel)
+        if info is None or info[1] != source_bridge:     # Kanal inzwischen in einer anderen Brücke
+            continue
         if chunk == 0 and target_channel not in seen:
             seen.add(target_channel)
             copies.append((target_thread or target_channel, target_id))
@@ -2105,6 +2121,7 @@ async def uninstall_cmd(interaction: discord.Interaction):
         await drop_guild_webhooks(guild)
         await db.clear_guild_data(guild.id)
         context_buffer.forget_guild(guild.id)
+        await stats.forget_guild(guild.id)
         await inter.followup.send(tx(inter.locale, "uninstall_done"), ephemeral=True)
         await asyncio.sleep(2)
         await guild.leave()
@@ -2221,6 +2238,7 @@ async def on_guild_join(guild: discord.Guild):
 async def on_guild_remove(guild: discord.Guild):
     await db.clear_guild_data(guild.id)
     context_buffer.forget_guild(guild.id)
+    await stats.forget_guild(guild.id)
 
 
 @bot.event

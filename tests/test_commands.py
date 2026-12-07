@@ -144,11 +144,15 @@ class ReactionCopiesTests(unittest.TestCase):
         gid, src, src_ch = 777, 9001, 501
         for target_msg, target_ch, thread, chunk in ((9101, 601, None, 0), (9102, 601, None, 1), (9201, 602, 7602, 0)):
             asyncio.run(db.save_message_mapping(src, src_ch, src_ch, target_msg, target_ch, thread, chunk, gid, "h"))
+        for ch, lang in ((501, "en"), (601, "de"), (602, "fr")):
+            asyncio.run(db.add_bridge_channel(ch, gid, "rc", lang))
         expected = [(501, 9001), (601, 9101), (7602, 9201)]
         self.assertEqual(asyncio.run(bot.reaction_copies(src_ch, src)), expected)
         self.assertEqual(asyncio.run(bot.reaction_copies(601, 9102)), expected)    # Reaktion auf Teil 2 einer Übersetzung
         self.assertEqual(asyncio.run(bot.reaction_copies(7602, 9201)), expected)
         self.assertEqual(asyncio.run(bot.reaction_copies(501, 123)), [])            # nicht gespiegelt
+        asyncio.run(db.add_bridge_channel(602, gid, "other", "fr"))               # Kanal in eine andere Brücke verschoben
+        self.assertEqual(asyncio.run(bot.reaction_copies(src_ch, src)), [(501, 9001), (601, 9101)])
 
     def test_add_reactions_is_a_required_permission(self):
         self.assertIn("add_reactions", bot.REQUIRED_PERMS)
@@ -198,3 +202,17 @@ class ForumTagLinkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatsForgetTests(unittest.TestCase):
+    def test_forget_guild_removes_only_that_server(self):
+        import stats
+        stats.record(guild_id=77, provider="libre", model="libre", outcome="ok")
+        run(stats.flush())
+        stats.record(guild_id=78, provider="libre", model="libre", outcome="ok")
+        stats.record(guild_id=77, provider="libre", model="libre", outcome="ok")    # noch nicht geschrieben
+        run(stats.forget_guild(77))
+        run(stats.flush())
+        with stats._conn() as conn:
+            rows = conn.execute("SELECT DISTINCT guild_id FROM calls WHERE guild_id IN (77, 78)").fetchall()
+        self.assertEqual(rows, [(78,)])

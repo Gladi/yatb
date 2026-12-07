@@ -339,7 +339,9 @@ async def _run_batch(session, guild_id: int, spec: Spec, segments: Sequence[str]
     if not await _limit_ok(guild_id, spec, est, result.notices):
         return set()
     out, call = await _call_batch(session, spec, send, source, target, fmt)
-    await _account(spec, limits.Usage(requests=call.requests, chars=call.chars if out is not None else 0), result.notices)
+    # Google/Azure berechnen auch Stapel, die vor einem Fehler schon übersetzt waren (call.chars = diese Zeichen)
+    billed = call.chars if out is not None or spec.kind in ("google", "azure") else 0
+    await _account(spec, limits.Usage(requests=call.requests, chars=billed), result.notices)
     if out is None:
         _on_failure(spec, call, result.notices)
         _record_stat(guild_id, spec, call, source, target, call.outcome, True)

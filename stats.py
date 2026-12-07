@@ -156,6 +156,23 @@ async def flush():
         log.warning("Statistik konnte nicht geschrieben werden (%d Einträge verworfen): %s", len(rows), type(exc).__name__)
 
 
+def _forget_guild_sync(guild_id: int):
+    if not _ready:
+        init()
+    with _conn() as conn:
+        conn.execute("DELETE FROM calls WHERE guild_id = ?", (guild_id,))
+        conn.execute("DELETE FROM daily WHERE guild_id = ?", (guild_id,))
+
+
+async def forget_guild(guild_id: int):
+    """Deinstallation / Rauswurf: Nutzungsdaten des Servers löschen (auch noch nicht geschriebene)."""
+    _pending[:] = [row for row in _pending if row[2] != guild_id]
+    try:
+        await asyncio.to_thread(_forget_guild_sync, guild_id)
+    except Exception as exc:  # Statistik darf den Bot nie stören
+        log.warning("Statistik des Servers nicht löschbar: %s", type(exc).__name__)
+
+
 async def _loop():
     while True:
         await asyncio.sleep(FLUSH_SECONDS)

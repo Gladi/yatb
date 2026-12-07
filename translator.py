@@ -285,6 +285,7 @@ async def google_translate(
     t0, chars = time.monotonic(), sum(len(t) for t in texts)
     batches = _batches(texts, GOOGLE_BATCH_STRINGS, GOOGLE_BATCH_CHARS)
     out: List[str] = []
+    done = 0                                   # Zeichen bereits übersetzter Stapel (werden berechnet)
     for batch in batches:
         payload = {"q": batch, "target": target, "format": fmt}
         if source and not GOOGLE_AUTODETECT:
@@ -294,17 +295,18 @@ async def google_translate(
                                     timeout=aiohttp.ClientTimeout(total=10)) as resp:
                 if resp.status != 200:
                     outcome, code = outcome_of(await _classify_google_error(resp))
-                    return None, Call(outcome, code or resp.status, _ms(t0), chars, retry_after=_retry_after(resp.headers),
+                    return None, Call(outcome, code or resp.status, _ms(t0), done, retry_after=_retry_after(resp.headers),
                                       requests=len(batches))
                 data = await resp.json()
         except asyncio.TimeoutError:
-            return None, Call("timeout", None, _ms(t0), chars, requests=len(batches))
+            return None, Call("timeout", None, _ms(t0), done, requests=len(batches))
         except aiohttp.ClientError:
-            return None, Call("network", None, _ms(t0), chars, requests=len(batches))
+            return None, Call("network", None, _ms(t0), done, requests=len(batches))
         translations = data.get("data", {}).get("translations", []) if isinstance(data, dict) else []
         if len(translations) != len(batch):
-            return None, Call("bad_response", 200, _ms(t0), chars, requests=len(batches))
+            return None, Call("bad_response", 200, _ms(t0), done, requests=len(batches))
         out.extend(item.get("translatedText", "") for item in translations)
+        done += sum(len(t) for t in batch)
     return out, Call("ok", 200, _ms(t0), chars, requests=len(batches))
 
 
@@ -342,6 +344,7 @@ async def azure_translate(
     if source:
         params["from"] = source
     out: List[str] = []
+    done = 0                                   # Zeichen bereits übersetzter Stapel (werden berechnet)
     for batch in batches:
         try:
             async with session.post(AZURE_URL, params=params, headers=headers, json=[{"Text": t} for t in batch],
@@ -349,21 +352,22 @@ async def azure_translate(
                 if resp.status != 200:
                     body = (await resp.text())[:300]
                     if resp.status == 403 and "403001" in body:     # Gratis-Kontingent (F0) aufgebraucht
-                        return None, Call("quota", 403, _ms(t0), chars, requests=len(batches))
+                        return None, Call("quota", 403, _ms(t0), done, requests=len(batches))
                     outcome, code = outcome_of(f"HTTP_{resp.status}")
-                    return None, Call(outcome, code, _ms(t0), chars, retry_after=_retry_after(resp.headers),
+                    return None, Call(outcome, code, _ms(t0), done, retry_after=_retry_after(resp.headers),
                                       requests=len(batches))
                 data = await resp.json()
         except asyncio.TimeoutError:
-            return None, Call("timeout", None, _ms(t0), chars, requests=len(batches))
+            return None, Call("timeout", None, _ms(t0), done, requests=len(batches))
         except aiohttp.ClientError:
-            return None, Call("network", None, _ms(t0), chars, requests=len(batches))
+            return None, Call("network", None, _ms(t0), done, requests=len(batches))
         try:
             if len(data) != len(batch):
                 raise ValueError
             out.extend(item["translations"][0]["text"] for item in data)
+            done += sum(len(t) for t in batch)
         except (KeyError, IndexError, TypeError, ValueError):
-            return None, Call("bad_response", 200, _ms(t0), chars, requests=len(batches))
+            return None, Call("bad_response", 200, _ms(t0), done, requests=len(batches))
     return out, Call("ok", 200, _ms(t0), chars, requests=len(batches))
 
 
@@ -580,7 +584,14 @@ async def ai_translate(
     except (ValueError, KeyError, IndexError, TypeError):
         return None, Call("bad_response", 200, _ms(t0))
     usage = data.get("usage") or {}
-    call = Call("ok", 200, _ms(t0), len(text), int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0),
+    tin, tout = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+    total = int(usage.get("total_tokens") or 0)
+    if total > tin + tout:                           # Gemini zählt Denk-Tokens nur in total_tokens - auch die kosten
+        tout = total - tin
+    if not tin and not tout:                         # Anbieter liefert keine Nutzung: grob schätzen statt 0 abrechnen
+        tin = sum(len(str(m.get("content") or "")) for m in payload["messages"]) // 3 + 1
+        tout = len(content) // 3 + 1
+    call = Call("ok", 200, _ms(t0), len(text), tin, tout,
                 int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0))
     out = restore_tags(_strip_commentary(_strip_text_tags(_THINK_RE.sub("", content)), text), text)
     if not out.strip():
